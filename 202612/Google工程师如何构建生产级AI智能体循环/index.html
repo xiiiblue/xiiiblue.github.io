@@ -2,67 +2,72 @@
       const stored = localStorage.getItem('theme');
       const dark = stored === 'dark' || (!stored && matchMedia('(prefers-color-scheme: dark)').matches);
       if (dark) document.documentElement.dataset.theme = 'dark';
-    </script><link rel="stylesheet" href="/_astro/BaseLayout.B3sp6Wq5.css"></head><body><a class="skip-link" href="#content">跳到正文</a><header class="site-header"><div class="container header-inner"><a class="brand" href="/" aria-label="返回首页"><img class="brand-mark" src="/avatar.jpg" width="36" height="36" alt=""><span class="brand-text">BlueXIII Lab</span></a><nav class="site-nav" aria-label="主导航"><a href="/">文章</a><a href="/archives/">归档</a><a href="/tags/">标签</a><a href="/sites/">站点</a><a href="/projects/">项目</a><a href="/rss.xml" target="_blank" rel="noopener">RSS</a><a class="social-link" href="https://github.com/xiiiblue" target="_blank" rel="me external noopener">GitHub</a><button class="theme-toggle" type="button" aria-label="切换明暗主题" title="切换明暗主题">◐</button></nav></div></header><main id="content" class="site-main"><div class="container article-shell"><article><header class="article-header"><p class="eyebrow">Technical note</p><h1>【译】Google工程师如何构建生产级AI智能体循环</h1><div class="article-meta"><time datetime="2026-12-08T07:57:05.000Z">发布于2026-12-08</time><span id="busuanzi_container_page_pv" class="post-counter">阅读 <strong id="busuanzi_value_page_pv"></strong></span><span class="ai-notice">本文由AI辅助编写</span></div><div class="badges"><a class="badge" href="/tags/AI%20Agent/">AI Agent</a><a class="badge" href="/tags/Google%20Cloud/">Google Cloud</a><a class="badge" href="/tags/Harness/">Harness</a><a class="badge" href="/tags/%E8%AF%91%E6%96%87/">译文</a></div></header><div class="prose"><blockquote>
+    </script><link rel="stylesheet" href="/_astro/BaseLayout.B3sp6Wq5.css"></head><body><a class="skip-link" href="#content">跳到正文</a><header class="site-header"><div class="container header-inner"><a class="brand" href="/" aria-label="返回首页"><img class="brand-mark" src="/avatar.jpg" width="36" height="36" alt=""><span class="brand-text">BlueXIII Lab</span></a><nav class="site-nav" aria-label="主导航"><a href="/">文章</a><a href="/archives/">归档</a><a href="/tags/">标签</a><a href="/sites/">站点</a><a href="/projects/">项目</a><a href="/rss.xml" target="_blank" rel="noopener">RSS</a><a class="social-link" href="https://github.com/xiiiblue" target="_blank" rel="me external noopener">GitHub</a><button class="theme-toggle" type="button" aria-label="切换明暗主题" title="切换明暗主题">◐</button></nav></div></header><main id="content" class="site-main"><div class="container article-shell"><article><header class="article-header"><p class="eyebrow">Technical note</p><h1>【译】Google工程师如何构建生产级AI智能体循环</h1><div class="article-meta"><time datetime="2026-12-08T07:57:05.000Z">发布于2026-12-08</time><time datetime="2026-12-10T03:03:00.000Z">更新于2026-12-10</time><span id="busuanzi_container_page_pv" class="post-counter">阅读 <strong id="busuanzi_value_page_pv"></strong></span><span class="ai-notice">本文由AI辅助编写</span></div><div class="badges"><a class="badge" href="/tags/AI%20Agent/">AI Agent</a><a class="badge" href="/tags/Google%20Cloud/">Google Cloud</a><a class="badge" href="/tags/Harness/">Harness</a><a class="badge" href="/tags/%E8%AF%91%E6%96%87/">译文</a></div></header><div class="prose"><blockquote>
 <p>本文为译文，原文出自Google Cloud Tech于2026年12月7日在X发布的文章《<a href="https://x.com/GoogleCloudTech/status/2129999268446400616">How Google engineers build production AI agent loops</a>》，作者为Google Cloud高级开发者关系工程师Logan Hennessy与<a href="https://x.com/smithakolan">@smithakolan</a>。</p>
 </blockquote>
-<p>一个表现不错的模型配上一套出色的运行框架（harness），总能稳定胜过一个顶级模型配上一套糟糕的框架。</p>
-<p>AI已经从补全单行代码，演进为像自主软件工程师一样工作。这一转变背后的核心驱动力，正是<strong>循环工程（loop engineering）</strong>。</p>
-<p>回想两三年前：你在聊天窗口里输入提示词，复制生成的代码，粘贴进编辑器；遇到报错后，再把堆栈跟踪信息复制粘贴回聊天窗口，如此反复直到代码跑通。换句话说，你自己就是那个循环——充当“人工中间件”的角色，在模型和终端之间搬运状态、运行工具、检查输出，并决定何时停止。</p>
-<p>就其本身而言，大语言模型（LLM）只是一个无状态的预测引擎：输入提示词，输出Token，然后状态清零。从提示词工程（prompt engineering）迈向循环工程，意味着把你自己从“复制粘贴中间人”的角色中解放出来。</p>
-<p>在这篇指南中，我们将逐一拆解构建可信赖的生产级智能体系统所需的四个层级。</p>
+<p>一个水准在线的模型配上出色的运行框架（harness），总能稳定胜过顶级模型配上糟糕的框架。</p>
+<p>AI早已从单行代码补全，演进到能够像自主软件工程师一样协同工作。推动这一跨越的核心，正是<strong>循环工程（loop engineering）</strong>。</p>
+<p>回想两三年前的开发方式：在聊天窗口里写提示词，把生成的代码复制粘贴进编辑器；一旦报错，再把堆栈跟踪贴回聊天框，如此往复直到程序跑通。说白了，你自己就是那个循环——充当“人工中间件”，在模型和终端之间来回搬运状态、执行工具、核对输出，并决定什么时候停手。</p>
+<p>单看大语言模型（LLM）本身，它只是一个无状态的预测引擎：输入提示词，吐出Token，随即状态清零。从提示词工程（prompt engineering）走向循环工程，本质上就是把人从这个“复制粘贴中转站”的位置上解放出来。</p>
+<p>下面按层级拆解一套真正可用于生产环境、值得信赖的智能体系统，看看它由哪四层工程能力构成。</p>
+<p><img src="http://oss.bluexiii.com/aaba084b7e3c4cd0dbbb0d76804ff3e7.jpg" alt="生产级AI智能体循环总览"></p>
 <h2 id="什么是智能体循环">什么是智能体循环？</h2>
-<p>智能体循环运行在**智能体运行框架（agent harness）**内部——它是位于底层原始模型（如Gemini或Gemma）与上层成品应用之间的软件层。该框架将模型视为一个固定的黑盒，并在其外围构建系统，以确保整体运行的可靠性。</p>
-<p>拆开框架来看，最核心的引擎其实非常简单：拿一个像Gemini这样的模型，为它配备工具（例如命令行、文件系统访问权限或Model Context Protocol (MCP)服务器），然后把它包在一个<code>while</code>循环里。</p>
-<p>但单靠一个裸<code>while</code>循环非常脆弱。要把它打造成生产环境中值得信赖的系统，必须在它的外围构建四个工程层级，每一层专门解决引擎的一种特定失效模式：</p>
+<p>智能体循环运行在**智能体运行框架（agent harness）**之中——它是架在底层原始模型（如Gemini或Gemma）与上层成品应用之间的软件层。框架把模型视作一个固定的黑盒，围绕它搭建外围机制，把概率性的生成变成可靠的工程输出。</p>
+<p>掀开外壳，最核心的引擎其实非常朴素：拿一个像Gemini这样的模型，配齐工具（命令行、文件系统访问权限或Model Context Protocol (MCP)服务器），再套进一个<code>while</code>循环里。</p>
+<p>但裸跑的<code>while</code>循环极其脆弱。要让它在生产环境里靠得住，必须在核心之外叠加四个工程层级，每一层专门兜住一种典型的失效模式：</p>
 <ul>
-<li>**第1层（学习/Learn）：**解决无状态性与上下文退化（context rot）问题</li>
-<li>**第2层（护栏/Guard）：**解决作者偏差（author bias）与“假绿构建”（误报通过）问题</li>
-<li>**第3层（评审/Review）：**解决隐蔽的技术债与视觉/UI缺陷问题</li>
-<li>**第4层（评分/Score）：**解决迭代框架时出现的静默回归（silent regressions）问题</li>
+<li><strong>第1层（学习/Learn）</strong>：解决无状态性与上下文退化（context rot）</li>
+<li><strong>第2层（护栏/Guard）</strong>：解决作者偏差（author bias）与“假绿构建”（误报通过）</li>
+<li><strong>第3层（评审/Review）</strong>：解决隐蔽技术债与视觉/UI缺陷</li>
+<li><strong>第4层（评分/Score）</strong>：解决迭代框架时不易察觉的静默回归（silent regressions）</li>
 </ul>
 <h2 id="第1层管理上下文窗口">第1层：管理上下文窗口</h2>
-<p>裸循环的第一个失效模式，是无状态性与上下文退化。</p>
-<p>智能体循环的每一轮都从组装上下文窗口开始。给模型的上下文太少，它会瞎猜无效的CLI参数或过时的SDK；把上千页的手册一股脑塞进提示词，又会撑爆上下文窗口，导致模型在任务中迷失方向。</p>
-<p>第1层会在智能体采取行动之前管理上下文窗口，主要包含三个部分：</p>
+<p><img src="http://oss.bluexiii.com/62e67e2819c2ded835fa91e41f241260.jpg" alt="第1层：管理上下文窗口"></p>
+<p>裸循环遇到的第一道坎，是无状态性与上下文退化。</p>
+<p>智能体循环的每一轮，都是从组装上下文窗口开始的。给的信息太少，模型就会凭空编造无效的CLI参数或过时的SDK调用；把上千页手册一股脑塞进提示词，又会撑爆上下文，让模型在长任务里迷失主线。</p>
+<p>第1层在智能体动手之前先理顺上下文，靠三样东西协同运转：</p>
 <ol>
-<li>**精简的上下文地图：**与其提供一份很快就会过时的庞大手册，不如给循环一份轻量级地图（例如<code>AGENTS.md</code>文件），告诉智能体代码仓库的结构以及接下来该去哪里查找信息。</li>
-<li>**持久化记忆：**模型本身在两次运行之间会忘掉一切。对于长任务，循环会在磁盘上维护Markdown格式的计划书和任务列表，记录已完成的内容、失败的尝试以及下一步工作。</li>
-<li>**模块化的智能体技能与插件：**智能体不需要在每一轮都加载Cloud Run或IAM的操作指南。相反，你可以把专业工作流打包成存储在磁盘上的智能体技能（agent skills）。为了让这些技能的管理更省力，我们将它们打包成了<a href="https://cloud.google.com/blog/topics/developers-practitioners/introducing-the-google-cloud-developer-plugin-for-ai-coding-agents?utm_campaign=CDR_0xf9030db1_default_b592250690&#x26;utm_medium=external&#x26;utm_source=blog">Google Cloud Developer Plugin</a>。该插件可直接安装到编程智能体（如Claude Code、Antigravity或Codex）中，以单一软件包的形式为智能体配备官方Google Cloud CLI护栏、身份验证模式，以及对Developer Knowledge MCP服务器的实时访问能力。运行框架只会在循环真正需要时，才动态拉取相应的技能与文档。</li>
+<li><strong>精简的上下文地图</strong>：与其维护一份很快就会失真的庞大手册，不如给循环一份轻量级地图（比如<code>AGENTS.md</code>），指明代码仓库的目录骨架，以及遇到问题该去哪里查。</li>
+<li><strong>持久化记忆</strong>：模型在两次运行之间天生会忘掉一切。面对长链路任务，循环会在磁盘上维护Markdown格式的计划与任务清单，把已完成的工作、踩过的坑和下一步动作落盘留痕。</li>
+<li><strong>模块化的智能体技能与插件</strong>：智能体没必要在每一轮都背着Cloud Run或IAM的操作规范。更合理的做法，是把特定领域的专业工作流封装成存放在磁盘上的智能体技能（agent skills）。为了降低管理成本，Google Cloud将这些能力打包成了<a href="https://cloud.google.com/blog/topics/developers-practitioners/introducing-the-google-cloud-developer-plugin-for-ai-coding-agents?utm_campaign=CDR_0xf9030db1_default_b592250690&#x26;utm_medium=external&#x26;utm_source=blog">Google Cloud Developer Plugin</a>。它可以直接安装到Claude Code、Antigravity、Codex等编程智能体中，以单一软件包的形式提供官方Google Cloud CLI护栏、身份认证模式，以及对Developer Knowledge MCP服务器的实时访问。运行框架只在循环真正用到时，才按需动态拉取对应技能和文档。</li>
 </ol>
-<p>这样一来，智能体就能按需即时掌握新的领域专长，而不会让上下文窗口过载。</p>
+<p>这样一来，智能体既能随时补齐新的领域专长，又不会把上下文窗口塞得臃肿不堪。</p>
 <h2 id="第2层确定性护栏与测试驱动开发">第2层：确定性护栏与测试驱动开发</h2>
-<p>第1层为循环提供了地图、记忆和技能。现在智能体写好了代码、运行了构建工具，看到零语法错误，于是结束循环。任务完成了吗？还差得远。</p>
-<p>没有语法错误，并不代表代码实现了你想要的功能。如果放任不管，裸循环会陷入<strong>作者偏差</strong>：如果生成代码的模型同时也负责评判“什么算够好”，它往往会在第一次构建通过时就急着宣布胜利。</p>
-<p>第2层为循环加上了一层快速、确定性的护栏：</p>
+<p><img src="http://oss.bluexiii.com/f3dc4955ddc45c668f110c77a30e7c9d.jpg" alt="第2层：确定性护栏与测试驱动开发"></p>
+<p>有了第1层的地图、记忆和技能，智能体写完代码、跑了一遍构建工具，看到零语法错误便停了下来。大功告成了吗？还早得很。</p>
+<p>没有语法报错，不代表代码实现了你的真实意图。缺少外部约束时，裸循环很容易陷入<strong>作者偏差</strong>：如果写代码的模型同时决定“做到什么程度算过关”，它往往会在第一次构建飘绿时就草草宣布胜利。</p>
+<p>第2层为循环套上一层快速、确定性的护栏：</p>
 <ul>
-<li>**沙箱化执行环境：**确保失控的命令绝不会触及生产环境。</li>
-<li>**静态分析工具：**包括代码检查工具（linters）、类型检查器、SAST、SCA以及结构测试，用于强制执行既定架构规范。</li>
-<li>**自动化测试套件：**用于验证代码是否真的按预期工作。</li>
+<li><strong>沙箱化执行环境</strong>：把失控命令彻底隔离在安全边界内，绝不波及生产环境。</li>
+<li><strong>静态分析工具</strong>：借助linter、类型检查器、SAST、SCA和结构测试，硬性守住既定的架构约束。</li>
+<li><strong>自动化测试套件</strong>：实打实地验证代码是否按预期运转。</li>
 </ul>
-<p>所有这些护栏与规范驱动开发（SDD）及测试驱动开发（TDD）紧密结合。当循环对着真实的测试套件运行时，测试失败并不会终止任务，而是会把错误信息直接反馈回循环，让智能体自行修复问题。而当智能体暴露出某个盲区时，你不仅仅是微调一下提示词，而是更新它的技能并补上一条回归测试，确保同样的错误不再重演。</p>
+<p>这些护栏与规范驱动开发（SDD）及测试驱动开发（TDD）天然契合。当循环直接面对真实的测试套件时，测试失败不再意味着任务中断，而是把报错原样喂回循环，驱动智能体自我修复。一旦发现智能体踩中某个盲区，也不要只停留在微调提示词上，而是同步更新它的技能并补上一条回归测试，把同类失误彻底锁死。</p>
 <h2 id="第3层语义与多模态评审">第3层：语义与多模态评审</h2>
-<p>现在，代码能顺利编译、遵守模块边界，也通过了第2层的全部单元测试。可以合并了吗？还是不行。</p>
-<p>代码完全有可能100%通过单元测试，却依然是错的。也许它引入了任何linter都查不出来的隐蔽技术债；又或者这是一次前端改动，DOM元素确实存在、测试顺利通过，但实际渲染出来的按钮却偏移到屏幕外50像素的地方。</p>
-<p>确定性测试只能捕获你事先想到要写断言（assert）的问题。第3层通过将“生成”与“评审”解耦，引入了语义评审与多模态评审：</p>
+<p><img src="http://oss.bluexiii.com/5abb49f6f34d7cabd0519caccc14760d.jpg" alt="第3层：语义与多模态评审"></p>
+<p>现在代码能编译、守住了模块边界，也跑通了第2层的全部单元测试。可以合入主干了吗？依然不行。</p>
+<p>单元测试100%通过，代码仍可能是错的。它可能埋下了任何linter都嗅不出来的隐蔽技术债；又或者是一次前端改动——DOM节点都在、断言全绿，但真正渲染到页面上时，按钮已经偏到屏幕外50像素去了。</p>
+<p>确定性测试只能拦住你事先想到要写断言（assert）的问题。第3层通过把“生成”与“评审”彻底拆开，补上了语义与多模态维度的把关：</p>
 <ul>
-<li>**独立评审智能体：**不再让写代码的智能体“自己批改自己的作业”，而是由运行框架启动一个独立的评审智能体，对照团队的工程标准审查代码diff——例如，在一个全新、无先入为主偏见的上下文窗口中调用Gemini。</li>
-<li>**多模态UI检查：**由于Gemini原生支持多模态，循环可以在无头浏览器（headless browser）中启动应用，截取UI截图或录屏，在人类工程师做最终签收之前，实际检查该功能的视觉呈现与交互表现。</li>
+<li><strong>独立评审智能体</strong>：不再让写代码的智能体“自己批改自己的作业”，而是由运行框架拉起一个独立的评审智能体，对照团队工程标准逐行审视diff——比如在一个全新、没有任何先入为主记忆的上下文窗口里调用Gemini。</li>
+<li><strong>多模态UI检查</strong>：依托Gemini的原生多模态能力，循环可以在无头浏览器（headless browser）中启动应用，截取界面截图或录屏，在人类工程师最终拍板之前，亲眼核验功能的视觉呈现和交互状态。</li>
 </ul>
-<p>如果评审发现了问题，这些诊断信息会直接回流到循环中，触发下一轮修正。</p>
+<p>只要评审揪出问题，诊断意见就会直接回流进循环，触发下一轮修正。</p>
 <h2 id="第4层评估并为运行框架本身打分">第4层：评估并为运行框架本身打分</h2>
-<p>有了第1、2、3层，你就拥有了一套能够执行单个任务的完整运行时引擎。第4层则相当于车库里的诊断测试台。</p>
-<p>假设你修改了<code>AGENTS.md</code>文件、新增了一个MCP工具，或者升级了底层模型。你在一个特定任务上测试后，发现效果明显提升——但你怎么知道智能体没有在另外十个任务上悄悄出现性能退化？</p>
-<p>第4层从两个维度对运行框架进行评估与打分：</p>
+<p><img src="http://oss.bluexiii.com/d8e29ef8fdbbcc890696a9daa7c64fff.jpg" alt="第4层：评估并为运行框架打分"></p>
+<p>齐备第1、2、3层后，你就拥有了一台能够独立跑完单次任务的运行时引擎。而第4层，相当于车库里的诊断测试台。</p>
+<p>假设你改了一版<code>AGENTS.md</code>、新接了一个MCP工具，或者升级了底层模型。挑一个具体任务试跑，效果立竿见影——但你怎么确定，智能体没有在另外十个任务上悄悄退步？</p>
+<p>第4层从两个层面为运行框架建立量化评估：</p>
 <ol>
-<li>**宏观端到端基准测试：**类似Terminal-Bench或DeepSWE的测试套件，会把数十个真实的容器化代码仓库交给智能体，统计它能端到端解决多少任务。</li>
-<li>**快速行为评估：**宏观基准分数并不能告诉你具体为什么发生了回归。因此你还需要对会话轨迹（session trace，即智能体调用工具的完整序列）运行类似<code>pytest</code>风格的快速检查：遇到模糊提示词时，它有没有先提出澄清问题？在结束任务前，它是不是真的调用了测试运行器？</li>
+<li><strong>宏观端到端基准测试</strong>：借助Terminal-Bench、DeepSWE这类测试集，把几十个真实的容器化代码仓库交给智能体，统计它能端到端解出多少道题。</li>
+<li><strong>快速行为评估</strong>：宏观总分只能告诉你有没有退步，却说不清错在哪一步。因此还需要针对会话轨迹（session trace，即智能体调用工具的完整序列）跑一批类似<code>pytest</code>风格的快速检查：遇到含糊需求时，它有没有先追问澄清？收尾交差前，它到底有没有真正调用测试运行器？</li>
 </ol>
-<p>没有第4层，迭代运行框架就只是凭感觉碰运气；有了第4层，你就能系统地为每一次改动打分，切实证明你的循环正在越变越好。</p>
-<h2 id="完整的引擎构建属于你自己的智能体循环">完整的引擎：构建属于你自己的智能体循环</h2>
-<p>一个表现不错的模型配上一套出色的运行框架，总能稳定胜过一个顶级模型配上一套糟糕的框架。</p>
-<p>当你把智能体通过上下文与技能“学习”的方式、用确定性测试加装“护栏”的方式、对其产出进行“评审”的方式，以及持续为运行框架“打分”的方式整合在一起时，你就不再执着于寻找那条完美的单次提示词，而是真正步入了<strong>循环工程</strong>的大门。</p>
+<p>缺少第4层，迭代运行框架就像蒙眼摸象；有了第4层，每一次改动都有分可打，你才能确凿地证明自己的循环正在稳步变强。</p>
+<h2 id="完整的引擎打造属于你的智能体循环">完整的引擎：打造属于你的智能体循环</h2>
+<p>一个水准在线的模型配上出色的运行框架，总能稳定胜过顶级模型配上糟糕的框架。</p>
+<p>当你把智能体借助上下文与技能“学习”的机制、用确定性测试筑起的“护栏”、独立拆分的语义与多模态“评审”，以及持续量化迭代的“评分”体系拧成一股绳，你就不再执念于打磨那条虚无缥缈的完美提示词，而是真正跨进了<strong>循环工程</strong>的大门。</p>
 <hr>
-<p>**原文出处：**Google Cloud Tech — <a href="https://x.com/GoogleCloudTech/status/2129999268446400616">How Google engineers build production AI agent loops</a>（2026-12-07）</p></div></article><nav class="toc" aria-label="文章目录"><strong>本页目录</strong><ol><li class="depth-2"><a href="#什么是智能体循环">什么是智能体循环？</a></li><li class="depth-2"><a href="#第1层管理上下文窗口">第1层：管理上下文窗口</a></li><li class="depth-2"><a href="#第2层确定性护栏与测试驱动开发">第2层：确定性护栏与测试驱动开发</a></li><li class="depth-2"><a href="#第3层语义与多模态评审">第3层：语义与多模态评审</a></li><li class="depth-2"><a href="#第4层评估并为运行框架本身打分">第4层：评估并为运行框架本身打分</a></li><li class="depth-2"><a href="#完整的引擎构建属于你自己的智能体循环">完整的引擎：构建属于你自己的智能体循环</a></li></ol></nav></div></main><footer class="site-footer"><div class="container footer-inner"><p class="footer-copy"><span>© 2026 BlueXIII</span><a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></p><p class="footer-meta"><span class="site-counter" aria-label="站点访问统计"><span id="busuanzi_container_site_uv">访客 <strong id="busuanzi_value_site_uv"></strong></span><span id="busuanzi_container_site_pv">浏览 <strong id="busuanzi_value_site_pv"></strong></span></span><a href="https://beian.miit.gov.cn/">鲁ICP备18050487号-1</a></p></div></footer><script>
+<p><strong>原文出处</strong>：Google Cloud Tech — <a href="https://x.com/GoogleCloudTech/status/2129999268446400616">How Google engineers build production AI agent loops</a>（2026-12-07）</p></div></article><nav class="toc" aria-label="文章目录"><strong>本页目录</strong><ol><li class="depth-2"><a href="#什么是智能体循环">什么是智能体循环？</a></li><li class="depth-2"><a href="#第1层管理上下文窗口">第1层：管理上下文窗口</a></li><li class="depth-2"><a href="#第2层确定性护栏与测试驱动开发">第2层：确定性护栏与测试驱动开发</a></li><li class="depth-2"><a href="#第3层语义与多模态评审">第3层：语义与多模态评审</a></li><li class="depth-2"><a href="#第4层评估并为运行框架本身打分">第4层：评估并为运行框架本身打分</a></li><li class="depth-2"><a href="#完整的引擎打造属于你的智能体循环">完整的引擎：打造属于你的智能体循环</a></li></ol></nav></div></main><footer class="site-footer"><div class="container footer-inner"><p class="footer-copy"><span>© 2026 BlueXIII</span><a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></p><p class="footer-meta"><span class="site-counter" aria-label="站点访问统计"><span id="busuanzi_container_site_uv">访客 <strong id="busuanzi_value_site_uv"></strong></span><span id="busuanzi_container_site_pv">浏览 <strong id="busuanzi_value_site_pv"></strong></span></span><a href="https://beian.miit.gov.cn/">鲁ICP备18050487号-1</a></p></div></footer><script>
       document.querySelector('.theme-toggle')?.addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
         document.documentElement.dataset.theme = next;
